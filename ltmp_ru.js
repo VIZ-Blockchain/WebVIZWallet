@@ -2636,6 +2636,7 @@ var ltmp_ru_arr={
 	validator_pm_props_toggle:'Параметры рынков предсказаний (HF14) — показать/скрыть',
 	validator_set_props_success:'Голосуемые параметры успешно отправлены',
 	validator_set_props_error:'Ошибка: проверьте измененные поля',
+	validator_set_props_bad_value:'Проверьте значение поля:',
 	validator_save_signing_key:', сохраните приватный ключ подписи: ',
 	validator_was_disabled:', валидатор деактивирован',
 	validator_sharing_rate_caption:'Распределение вознаграждения: ',

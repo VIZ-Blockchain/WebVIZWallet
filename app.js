@@ -7177,6 +7177,46 @@ function transfer(account,amount,memo,encode,el){
 		}
 	});
 }
+//Validator params — amount/int normalisation (the filter that used to be missing here).
+//The node compares the FULL asset symbol, precision included: TOKEN_SYMBOL is VIZ with
+//precision 3, SHARES_SYMBOL is SHARES with precision 6 (protocol/config.hpp). So "0.01 VIZ"
+//goes on the wire as amount=1 precision=2 — a DIFFERENT symbol — and the node refuses the
+//vote even though the number looks fine. Every amount field is therefore rewritten to the
+//precision of the value the chain gave us, and an unusable value stops the broadcast
+//instead of being sent raw.
+function validator_prop_caption(k){
+	if(typeof validator_props_captions[k]!=='undefined'){ return validator_props_captions[k]; }
+	if(typeof ltmp_arr.validator_props_captions[k]!=='undefined'){ return ltmp_arr.validator_props_captions[k]; }
+	return (''+k).replace(/_/g,' ');
+}
+function validator_props_symbol_precision(symbol){
+	symbol=(''+symbol).toUpperCase();
+	if('VIZ'===symbol){ return 3; }//TOKEN_SYMBOL
+	if('SHARES'===symbol){ return 6; }//SHARES_SYMBOL
+	return -1;
+}
+function validator_prop_fix_asset(value,original){
+	let orig_match=(''+original).match(/^\s*(-?[0-9]+(?:\.[0-9]+)?)\s+([A-Za-z]+)\s*$/);
+	if(null===orig_match){ return null; }
+	let symbol=orig_match[2].toUpperCase();
+	let precision=validator_props_symbol_precision(symbol);
+	if(0>precision){ return null; }
+	//accept "0.01", "0.01 VIZ", "0.01 viz" and thousands separators — the symbol is optional
+	let raw=fast_str_replace(',','',(''+value)).trim();
+	let value_match=raw.match(/^(-?[0-9]+(?:\.[0-9]+)?)\s*([A-Za-z]+)?$/);
+	if(null===value_match){ return null; }
+	if(typeof value_match[2]!=='undefined' && value_match[2].toUpperCase()!==symbol){ return null; }
+	let amount=parseFloat(value_match[1]);
+	if(isNaN(amount)){ return null; }
+	return amount.toFixed(precision)+' '+symbol;
+}
+function validator_prop_fix_int(value){
+	let raw=fast_str_replace(',','',(''+value)).trim();
+	if(!/^-?[0-9]+(\.[0-9]+)?$/.test(raw)){ return null; }
+	let num=parseFloat(raw);
+	if(isNaN(num) || parseInt(num,10)!==num){ return null; }//"1.5" is not a whole number
+	return parseInt(num,10);
+}
 function validator_set_props(el){
 	let page=$(el).closest('.page');
 	page.find('.validator-set-props-action').attr('disabled','disabled');
@@ -7193,34 +7233,62 @@ function validator_set_props(el){
 			//merge HF14 pm params (the form seeds them from chain defaults) so they are read from the
 			//inputs below and submitted as a v5 versioned_chain_properties vote
 			if(!pmerr && pmprops){ for(let pk in pmprops){ if(is_pm_section_field(pk) && typeof props[pk]==='undefined'){ props[pk]=pmprops[pk]; } } }
-			for(i in props){
-				let prop_orig_type=typeof props[i];
-				props[i]=page.find('input[name="validator-set-props-'+i+'"]').val();
+			let bad_fields=[];
+			for(let i in props){
+				let prop_orig=props[i];
+				let prop_orig_type=typeof prop_orig;
+				let field=page.find('input[name="validator-set-props-'+i+'"]');
+				if(!field.length){ continue; }//not rendered: keep the value that came from the chain
+				let raw=field.val();
 				if('boolean'===prop_orig_type){
-					props[i]=('true'===(''+props[i]).toLowerCase()||'1'===(''+props[i]));
+					props[i]=('true'===(''+raw).toLowerCase()||'1'===(''+raw));
+					continue;
 				}
-				else if(-1!==validator_props_percent.indexOf(i)){
-					props[i]=parseInt(parseFloat(props[i])*100);
+				if(-1!==validator_props_percent.indexOf(i)){
+					let percent=parseFloat((''+raw).replace('%',''));
+					if(isNaN(percent)){ bad_fields.push(validator_prop_caption(i)); continue; }
+					props[i]=parseInt(percent*100);
 					if(props[i]>100000){
 						props[i]=100000;
 					}
 					if(0>props[i]){
 						props[i]=0;
 					}
+					field.val((props[i]/100)+'%');
+					continue;
 				}
-				else{
-					if((props[i])==(''+parseInt(props[i]))){
-						props[i]=parseInt(props[i]);
-					}
+				if('string'===prop_orig_type && /^[0-9.]+\s+[A-Za-z]+$/.test((''+prop_orig).trim())){
+					//asset amount: rewrite to the precision of the symbol we got from the chain
+					let fixed_asset=validator_prop_fix_asset(raw,prop_orig);
+					if(null===fixed_asset){ bad_fields.push(validator_prop_caption(i)); continue; }
+					props[i]=fixed_asset;
+					field.val(fixed_asset);//show the value that will actually be sent
+					continue;
 				}
+				let fixed_int=validator_prop_fix_int(raw);
+				if(null!==fixed_int){
+					props[i]=fixed_int;
+					field.val(''+fixed_int);
+					continue;
+				}
+				if('number'===prop_orig_type){ bad_fields.push(validator_prop_caption(i)); continue; }
+				props[i]=raw;//a non-numeric string prop keeps what the validator typed
 			}
 			for(let hf13_key in validator_props_hf13_defaults){
 				if(typeof props[hf13_key] === 'undefined'){
 					let hf13_val=page.find('input[name="validator-set-props-'+hf13_key+'"]').val();
-					if(''!==hf13_val && hf13_val!==null){
-						props[hf13_key]=parseInt(hf13_val);
+					if(''!==hf13_val && hf13_val!==null && 'undefined'!==typeof hf13_val){
+						let fixed_hf13=validator_prop_fix_int(hf13_val);
+						if(null===fixed_hf13){ bad_fields.push(validator_prop_caption(hf13_key)); }
+						else{ props[hf13_key]=fixed_hf13; }
 					}
 				}
+			}
+			if(bad_fields.length){
+				page.find('.validator-set-props-error').html(ltmp_arr.validator_set_props_bad_value+' '+escape_html(bad_fields.join(', ')));
+				page.find('.validator-set-props-action').removeAttr('disabled');
+				page.find('.submit-button-ring[rel=set-props]').css('display','none');
+				return;
 			}
 			//variant by node hardfork: pm fields present → HF14 (v5); distribution_epoch_length → hf13 (v4); else hf9 (v3)
 			let props_version=(typeof props.pm_max_outcomes !== 'undefined')?5:((typeof props.distribution_epoch_length !== 'undefined')?4:3);

@@ -2635,6 +2635,7 @@ var ltmp_zh_arr = {
 	validator_pm_props_toggle:'预测市场参数 (HF14) — 显示/隐藏',
 	validator_set_props_success:'参数设置成功',
 	validator_set_props_error:'错误：请检查修改的字段',
+	validator_set_props_bad_value:'请检查字段的值：',
 	validator_save_signing_key:'，请保存签名私钥：',
 	validator_was_disabled:'，验证人已停用',
 	validator_sharing_rate_caption:'奖励分享：',

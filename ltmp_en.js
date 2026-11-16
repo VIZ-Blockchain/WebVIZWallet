@@ -2662,6 +2662,7 @@ var ltmp_en_arr={
 	validator_pm_props_toggle:'Prediction market params (HF14) — show/hide',
 	validator_set_props_success:'Parameters are successfully set',
 	validator_set_props_error:'Error: check modified fields',
+	validator_set_props_bad_value:'Check the value of:',
 	validator_save_signing_key:', save the signature private key: ',
 	validator_was_disabled:', validator was deactivated',
 	validator_sharing_rate_caption:'Reward sharing: ',
