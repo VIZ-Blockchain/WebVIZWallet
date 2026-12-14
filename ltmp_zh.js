@@ -564,9 +564,22 @@ var ltmp_zh_arr = {
 					</label>
 				</p>
 				<p><a class="inline-button agents-gen-key captions">生成密钥</a></p>
-				<p class="agents-new-key" style="display:none"></p>
+				<p class="agents-new-key" style="display:none">
+					%%agents_new_key%%<br>
+					<button type="button" class="view-key agents-copy-key-action" aria-label="%%agents_copy_key%%" title="%%agents_copy_key%%"><code></code></button>
+					<span role="status"></span>
+				</p>
 				<p><span class="input-caption">允许的操作：</span></p>
-				<div class="agents-ops"></div>
+				<div class="agents-ops">
+					<fieldset data-group="validator"><legend>验证者</legend><div></div></fieldset>
+					<fieldset data-group="committee"><legend>委员会</legend><div></div></fieldset>
+					<fieldset data-group="subscriptions"><legend>订阅</legend><div></div></fieldset>
+					<fieldset data-group="account_market"><legend>账户及子账户市场</legend><div></div></fieldset>
+					<fieldset data-group="escrow"><legend>托管</legend><div></div></fieldset>
+					<fieldset data-group="pm"><legend>预测市场（PM）</legend><div></div></fieldset>
+					<fieldset data-group="funds"><legend>转账、权益和奖励</legend><div></div></fieldset>
+					<fieldset data-group="other"><legend>其他操作</legend><div></div></fieldset>
+				</div>
 				<p><span class="input-caption">有效期：</span></p>
 				<p><label><input type="radio" name="agents-exp" value="0" checked> 永久</label></p>
 				<p><label><input type="radio" name="agents-exp" value="1"> 截止日期（UTC）：</label> <input type="date" name="agents-exp-date" class="simple-rounded simple-rounded-size"></p>
@@ -584,6 +597,7 @@ var ltmp_zh_arr = {
 					<span class="icon icon-margin hidden icon-color-blue icon-check"></span>
 				</p>
 				</div>
+				<hr>
 				<h4>您的代理</h4>
 				<div class="agents-list"></div>
 				<p><hr><a data-href="/settings/">%%default_return_link%%</a></p>
@@ -2603,6 +2617,9 @@ var ltmp_zh_arr = {
 	agents_perpetual:'永久',
 	agents_new_key:'代理私钥（仅显示一次，请立即保存——钱包不会保存它）：',
 	agents_lib_old:'钱包库尚不认识此操作；更新后即可使用。',
+	agents_copy_key:'复制私钥',
+	agents_key_copied:'已复制密钥。',
+	agents_key_copy_manual:'您可以手动复制选中的密钥。',
 
 	/* Access */
 	access_remove_caption:'移除',

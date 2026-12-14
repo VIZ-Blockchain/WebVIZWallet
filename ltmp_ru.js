@@ -563,9 +563,22 @@ var ltmp_ru_arr={
 					</label>
 				</p>
 				<p><a class="inline-button agents-gen-key captions">Сгенерировать ключ</a></p>
-				<p class="agents-new-key" style="display:none"></p>
+				<p class="agents-new-key" style="display:none">
+					%%agents_new_key%%<br>
+					<button type="button" class="view-key agents-copy-key-action" aria-label="%%agents_copy_key%%" title="%%agents_copy_key%%"><code></code></button>
+					<span role="status"></span>
+				</p>
 				<p><span class="input-caption">Разрешённые операции:</span></p>
-				<div class="agents-ops"></div>
+				<div class="agents-ops">
+					<fieldset data-group="validator"><legend>Валидаторы</legend><div></div></fieldset>
+					<fieldset data-group="committee"><legend>Комитет</legend><div></div></fieldset>
+					<fieldset data-group="subscriptions"><legend>Подписки</legend><div></div></fieldset>
+					<fieldset data-group="account_market"><legend>Рынок аккаунтов и субаккаунтов</legend><div></div></fieldset>
+					<fieldset data-group="escrow"><legend>Эскроу</legend><div></div></fieldset>
+					<fieldset data-group="pm"><legend>Рынки прогнозов (PM)</legend><div></div></fieldset>
+					<fieldset data-group="funds"><legend>Переводы, доли и награды</legend><div></div></fieldset>
+					<fieldset data-group="other"><legend>Прочие операции</legend><div></div></fieldset>
+				</div>
 				<p><span class="input-caption">Срок действия:</span></p>
 				<p><label><input type="radio" name="agents-exp" value="0" checked> Бессрочно</label></p>
 				<p><label><input type="radio" name="agents-exp" value="1"> До даты (UTC):</label> <input type="date" name="agents-exp-date" class="simple-rounded simple-rounded-size"></p>
@@ -583,6 +596,7 @@ var ltmp_ru_arr={
 					<span class="icon icon-margin hidden icon-color-blue icon-check"></span>
 				</p>
 				</div>
+				<hr>
 				<h4>Ваши агенты</h4>
 				<div class="agents-list"></div>
 				<p><hr><a data-href="/settings/">%%default_return_link%%</a></p>
@@ -2603,6 +2617,9 @@ var ltmp_ru_arr={
 	agents_perpetual:'бессрочно',
 	agents_new_key:'Приватный ключ агента (показан один раз, сохраните сейчас — кошелёк его не хранит):',
 	agents_lib_old:'Библиотека кошелька пока не знает эту операцию; она заработает после обновления.',
+	agents_copy_key:'Скопировать приватный ключ',
+	agents_key_copied:'Ключ скопирован.',
+	agents_key_copy_manual:'Выделенный ключ можно скопировать вручную.',
 
 	/* Access */
 	access_remove_caption:'удалить',

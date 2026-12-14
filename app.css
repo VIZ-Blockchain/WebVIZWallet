@@ -1563,6 +1563,34 @@ a.view-account{
 
 	vertical-align:middle;
 }
+.page-agents .agents-gen-key{
+	margin-left:0;
+}
+.page-agents .agents-new-key .view-key{
+	border:0;
+	font-size:inherit;
+	text-align:left;
+}
+.page-agents .agents-new-key .view-key,
+.page-agents .agents-list code,
+.page-agents .agents-ops label{
+	overflow-wrap:anywhere;
+}
+.page-agents .agents-ops fieldset{
+	margin-bottom:12px;
+}
+.page-agents .agents-ops legend{
+	font-weight:700;
+	margin-bottom:4px;
+}
+.page-agents .agents-ops label{
+	display:inline-block;
+	max-width:100%;
+	margin-right:12px;
+}
+.page-agents .agents-ops + p{
+	margin-top:24px;
+}
 .table-view .table-header .column-view{
 	padding:20px 15px 20px;
 	box-shadow:inset -1px 0 0 0 rgba(0,0,0,.1);

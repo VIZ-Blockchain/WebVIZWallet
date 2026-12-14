@@ -563,9 +563,22 @@ var ltmp_en_arr={
 					</label>
 				</p>
 				<p><a class="inline-button agents-gen-key captions">Generate a key</a></p>
-				<p class="agents-new-key" style="display:none"></p>
+				<p class="agents-new-key" style="display:none">
+					%%agents_new_key%%<br>
+					<button type="button" class="view-key agents-copy-key-action" aria-label="%%agents_copy_key%%" title="%%agents_copy_key%%"><code></code></button>
+					<span role="status"></span>
+				</p>
 				<p><span class="input-caption">Allowed operations:</span></p>
-				<div class="agents-ops"></div>
+				<div class="agents-ops">
+					<fieldset data-group="validator"><legend>Validators</legend><div></div></fieldset>
+					<fieldset data-group="committee"><legend>Committee</legend><div></div></fieldset>
+					<fieldset data-group="subscriptions"><legend>Subscriptions</legend><div></div></fieldset>
+					<fieldset data-group="account_market"><legend>Account and subaccount market</legend><div></div></fieldset>
+					<fieldset data-group="escrow"><legend>Escrow</legend><div></div></fieldset>
+					<fieldset data-group="pm"><legend>Prediction markets (PM)</legend><div></div></fieldset>
+					<fieldset data-group="funds"><legend>Transfers, vesting and awards</legend><div></div></fieldset>
+					<fieldset data-group="other"><legend>Other operations</legend><div></div></fieldset>
+				</div>
 				<p><span class="input-caption">Expiration:</span></p>
 				<p><label><input type="radio" name="agents-exp" value="0" checked> Perpetual</label></p>
 				<p><label><input type="radio" name="agents-exp" value="1"> Until the date (UTC):</label> <input type="date" name="agents-exp-date" class="simple-rounded simple-rounded-size"></p>
@@ -583,6 +596,7 @@ var ltmp_en_arr={
 					<span class="icon icon-margin hidden icon-color-blue icon-check"></span>
 				</p>
 				</div>
+				<hr>
 				<h4>Your agents</h4>
 				<div class="agents-list"></div>
 				<p><hr><a data-href="/settings/">%%default_return_link%%</a></p>
@@ -2630,6 +2644,9 @@ var ltmp_en_arr={
 	agents_perpetual:'perpetual',
 	agents_new_key:'Private key of the agent (shown once, save it now — the wallet does not keep it):',
 	agents_lib_old:'The wallet library does not know this operation yet; it will be available after the update.',
+	agents_copy_key:'Copy private key',
+	agents_key_copied:'Key copied.',
+	agents_key_copy_manual:'You can copy the selected key manually.',
 
 	/* Access */
 	access_remove_caption:'remove',

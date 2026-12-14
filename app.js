@@ -1809,7 +1809,22 @@ function remove_ns(){
 // operations, the never-delegable set (set_agent_permission, proposal_*, account_update, recover_account,
 // change_recovery_account, set_account_price, set_subaccount_price, target_account_sale) and the retired
 // content/vote ones.
-var agents_ops=['transfer','transfer_to_vesting','withdraw_vesting','delegate_vesting_shares','set_withdraw_vesting_route','award','fixed_award','custom','account_metadata','account_create','create_invite','claim_invite_balance','use_invite_balance','invite_registration','escrow_transfer','escrow_approve','escrow_dispute','escrow_release','request_account_recovery','validator_update','chain_properties_update','versioned_chain_properties_update','account_validator_vote','account_validator_proxy','set_reward_sharing','committee_worker_create_request','committee_worker_cancel_request','committee_vote_request','set_paid_subscription','paid_subscribe','buy_account','pm_place_bet','pm_commit_bet','pm_reveal_bet','pm_cancel_bet','pm_transfer_position','pm_add_liquidity','pm_withdraw_liquidity','pm_lazy_deposit','pm_lazy_withdraw','pm_leverage_open','pm_leverage_close','pm_leverage_convert','pm_create_market','pm_oracle_register','pm_oracle_update','pm_oracle_accept_market','pm_resolve_market','pm_no_contest','pm_dispute_create','pm_dispute_vote','pm_dispute_resolve','pm_dispute_oracle_respond','pm_unban'];
+var agents_ops={
+	validator:['validator_update','chain_properties_update','versioned_chain_properties_update','account_validator_vote','account_validator_proxy','set_reward_sharing'],
+	committee:['committee_worker_create_request','committee_worker_cancel_request','committee_vote_request'],
+	subscriptions:['set_paid_subscription','paid_subscribe'],
+	account_market:['buy_account'],
+	escrow:['escrow_transfer','escrow_approve','escrow_dispute','escrow_release'],
+	pm:[
+		'pm_place_bet','pm_commit_bet','pm_reveal_bet','pm_cancel_bet','pm_transfer_position',
+		'pm_add_liquidity','pm_withdraw_liquidity','pm_lazy_deposit','pm_lazy_withdraw',
+		'pm_leverage_open','pm_leverage_close','pm_leverage_convert','pm_create_market',
+		'pm_oracle_register','pm_oracle_update','pm_oracle_accept_market','pm_resolve_market','pm_no_contest',
+		'pm_dispute_create','pm_dispute_vote','pm_dispute_resolve','pm_dispute_oracle_respond','pm_unban'
+	],
+	funds:['transfer','transfer_to_vesting','withdraw_vesting','delegate_vesting_shares','set_withdraw_vesting_route','award','fixed_award'],
+	other:['custom','account_metadata','account_create','create_invite','claim_invite_balance','use_invite_balance','invite_registration','request_account_recovery']
+};
 // null = not asked yet. The node answers get_agent_permissions only with the agent-access code (q1720=A:
 // the UI ships now and stays hidden until then).
 var agents_supported=null;
@@ -1838,9 +1853,10 @@ function agents_render_list(){
 		for(var i=0;i<res.length;i++){
 			var a=res[i];
 			var exp=('1970-01-01T00:00:00'==a.expiration)?ltmp_arr.agents_perpetual:a.expiration.replace('T',' ')+' UTC';
+			if(i>0){ html+='<hr>'; }
 			html+='<div class="shadow grid"><p><strong>'+escape_html(a.agent_name)+'</strong>'+(a.expired?' <span class="red">('+ltmp_arr.agents_expired+')</span>':'')+
 				' <a class="inline-button grey small agents-revoke-action captions" data-name="'+escape_html(a.agent_name)+'">'+ltmp_arr.agents_revoke+'</a></p>'+
-				'<p class="grey">'+escape_html(a.agent_key)+'</p>'+
+				'<p class="grey"><code>'+escape_html(a.agent_key)+'</code></p>'+
 				'<p>'+escape_html(a.operations.join(', '))+'</p>'+
 				(a.addons&&a.addons.length?'<p>addons: '+escape_html(a.addons.join(', '))+'</p>':'')+
 				'<p class="grey">'+exp+'</p></div>';
@@ -1856,14 +1872,17 @@ function setup_agents(){
 	// перехода на cash. Без кавычек setup_agents() бросал исключение ДО заполнения .agents-ops —
 	// форма выдачи агента открывалась без единой галочки операции.
 	page.find('input[name=agents-exp][value="0"]').prop('checked',true);
-	page.find('.agents-error,.agents-success,.agents-new-key').html('');
+	page.find('.agents-error,.agents-success').html('');
+	page.find('.agents-new-key code,.agents-new-key [role="status"]').text('');
 	page.find('.agents-new-key').css('display','none');
 	page.find('.icon-check,.submit-button-ring').css('display','none');
-	var ops='';
-	for(var i=0;i<agents_ops.length;i++){
-		ops+='<label class="captions" style="display:inline-block;margin-right:12px"><input type="checkbox" class="agents-op" value="'+agents_ops[i]+'"> '+agents_ops[i]+'</label>';
-	}
-	page.find('.agents-ops').html(ops);
+	page.find('.agents-ops fieldset').each(function(){
+		var ops=agents_ops[this.dataset.group];
+		var labels=ops.map(function(op){
+			return '<label class="captions"><input type="checkbox" class="agents-op" value="'+op+'"> '+op+'</label>';
+		});
+		$(this).find('div').html(labels.join(''));
+	});
 	page.find('.agents-list').html('');
 	agents_probe(function(ok){
 		page.find('.agents-unsupported').html(ok?'':ltmp_arr.agents_unsupported).css('display',ok?'none':'block');
@@ -1875,7 +1894,26 @@ function agents_gen_key(){
 	var page=$('.view-settings .page-agents');
 	var wif=pass_gen(100,true);
 	page.find('input[name=agents-key]').val(viz.auth.wifToPublic(wif));
-	page.find('.agents-new-key').html(ltmp_arr.agents_new_key+'<br><strong>'+escape_html(wif)+'</strong>').css('display','block');
+	page.find('.agents-new-key code').text(wif);
+	page.find('.agents-new-key [role="status"]').text('');
+	page.find('.agents-new-key').css('display','block');
+}
+async function agents_copy_key(button){
+	var key=button.find('code');
+	var wif=key.text();
+	if(!wif){ return; }
+	var copied=false;
+	try{
+		await navigator.clipboard.writeText(wif);
+		copied=true;
+	}catch(e){
+		if(key.text()!==wif){ return; }
+		key.selText();
+		try{ copied=document.execCommand('copy'); }catch(e){}
+	}
+	if(key.text()===wif){
+		button.parent().find('[role="status"]').text(copied?ltmp_arr.agents_key_copied:ltmp_arr.agents_key_copy_manual);
+	}
 }
 function agents_broadcast(op,done){
 	var page=$('.view-settings .page-agents');
@@ -9322,6 +9360,8 @@ function app_mouse(e){
 	if($(target).hasClass('ns-save-action')){ save_ns(); }
 	if($(target).hasClass('ns-remove-action')){ remove_ns(); }
 	if($(target).hasClass('agents-gen-key')){ agents_gen_key(); }
+	var agents_copy_button=$(target).closest('.agents-copy-key-action');
+	if(agents_copy_button.length){ agents_copy_key(agents_copy_button); }
 	if($(target).hasClass('agents-save-action')){ save_agent(); }
 	if($(target).hasClass('agents-revoke-action')){ revoke_agent($(target).attr('data-name')); }
 	if($(target).hasClass('ms-create-action')){ ms_create_action(); }
