@@ -547,9 +547,6 @@ function start_node_down_check(){
 function update_chain_properties(){
 	viz.api.getChainProperties(function(err,response){
 		if(!err){
-			if('block'==$('.section-fund-request').css('display')){
-				$('.section-fund-request .chain-properties[rel=committee_request_approve_min_percent]').html(parseInt(response.committee_request_approve_min_percent)/100);
-			}
 			if('block'==$('.page-checks').css('display')){
 				$('.page-checks .create-invite-min-balance').html(show_balance_in_tokens(response.create_invite_min_balance,true));
 			}
@@ -5094,6 +5091,151 @@ function load_pm_completed(){
 		box.html(rows||('<div class="columns-view no-results"><div class="column-view column-flex">'+(ltmp_arr.pm_no_completed||'No completed positions yet.')+'</div></div>'));
 	});
 }
+function fund_request_raw_amount(asset,symbol){
+	let precision=symbol==='VIZ'?3:6;
+	let parts=typeof asset==='string'&&asset.match(/^(\d+)\.(\d+) (VIZ|SHARES)$/);
+	if(!parts||parts[2].length!==precision||parts[3]!==symbol){
+		throw new Error('Invalid committee asset');
+	}
+	return BigInt(parts[1]+parts[2]);
+}
+function fund_request_format_amount(amount,precision){
+	let digits=amount.toString().padStart(precision+1,'0');
+	return number_thousands(digits.slice(0,-precision)+'.'+digits.slice(-precision));
+}
+function fund_request_tally(request,accounts,chain,properties,pool){
+	let vesting_shares=fund_request_raw_amount(chain.total_vesting_shares,'SHARES');
+	let vesting_fund=fund_request_raw_amount(chain.total_vesting_fund,'VIZ');
+	let to_shares=viz_amount=>vesting_fund&&vesting_shares?viz_amount*vesting_shares/vesting_fund:viz_amount*1000n;
+	let total_shares=vesting_shares+to_shares(pool.nav);
+	let quorum_percent=BigInt(properties.committee_request_approve_min_percent);
+	let scale=10000n;
+	if(quorum_percent<0n||quorum_percent>scale){ throw new Error('Invalid committee quorum'); }
+	let quorum=total_shares*quorum_percent/scale;
+	let participation=0n;
+	let support=0n;
+	let weights=new Map();
+	for(let vote of request.votes){
+		let account=accounts.get(vote.voter);
+		let percent=BigInt(vote.vote_percent);
+		if(!account||weights.has(vote.voter)||percent<-scale||percent>scale){
+			throw new Error('Invalid committee ballot');
+		}
+		let weight=fund_request_raw_amount(account.vesting_shares,'SHARES')
+			-fund_request_raw_amount(account.delegated_vesting_shares,'SHARES')
+			+fund_request_raw_amount(account.received_vesting_shares,'SHARES');
+		let deposit=pool.deposits.get(vote.voter)||0n;
+		if(pool.nav>0n&&deposit>0n){
+			weight+=to_shares(pool.nav*deposit/pool.total_shares);
+		}
+		weights.set(vote.voter,weight);
+		participation+=weight;
+		support+=weight*percent/scale;
+	}
+	let payout=0n;
+	if(participation>=quorum&&support>0n){
+		// The node truncates the signed support ratio to basis points before multiplying by the cap.
+		let support_ratio=scale*support/participation;
+		payout=fund_request_raw_amount(request.required_amount_max,'VIZ')*support_ratio/scale;
+		if(payout<fund_request_raw_amount(request.required_amount_min,'VIZ')){ payout=0n; }
+	}
+	return {
+		weights,
+		participation_percent:total_shares>0n?participation*scale/total_shares:0n,
+		quorum_percent,
+		missing:participation<quorum?quorum-participation:0n,
+		payout,
+	};
+}
+async function fund_request_voting_pool(voters){
+	let result={nav:0n,total_shares:0n,deposits:new Map()};
+	let hardfork=await viz.api.getHardforkVersionAsync();
+	if(!/^\d+\.\d+\.\d+$/.test(hardfork)){ throw new Error('Unknown hardfork version'); }
+	// Prediction-market deposits start contributing to committee weight at HF14 (4.0.0).
+	if(Number(hardfork.split('.')[0])<4){ return result; }
+	let pool;
+	try{ pool=await viz.api.getLazyPoolAsync(); }
+	catch(error){
+		if(String(error.message).includes('Lazy pool not initialized')){ return result; }
+		throw error;
+	}
+	result.total_shares=BigInt(pool.total_shares);
+	if(result.total_shares<=0n){ return result; }
+	result.nav=BigInt(pool.free_balance)+BigInt(pool.allocated_balance)+BigInt(pool.leverage_fund_used);
+	if(result.nav<=0n){ return result; }
+	// The API looks up one deposit at a time. Limit simultaneous requests for large ballots.
+	for(let start=0;start<voters.length;start+=8){
+		await Promise.all(voters.slice(start,start+8).map(async function(voter){
+			try{
+				let deposit=await viz.api.getLazyDepositAsync(voter);
+				result.deposits.set(voter,BigInt(deposit.shares));
+			}
+			catch(error){
+				if(!String(error.message).includes('No lazy deposit for account')){ throw error; }
+			}
+		}));
+	}
+	return result;
+}
+async function fund_request_voter_accounts(voters){
+	let accounts=new Map();
+	for(let start=0;start<voters.length;start+=100){
+		let rows=await viz.api.getAccountsAsync(voters.slice(start,start+100));
+		for(let account of rows){ accounts.set(account.name,account); }
+	}
+	return accounts;
+}
+async function render_fund_request_votes(box,request){
+	if(!box.length){ return; }
+	let votes=request.votes;
+	let data='<h3>'+ltmp_arr.fund_request_votes_caption+'</h3>';
+	if(votes.length===0){ data+='<p>'+ltmp_arr.default_no_items+'</p>'; }
+	for(let vote of votes){
+		let voter=escape_html(vote.voter);
+		let percent=fast_str_replace('-','&minus;',''+(parseInt(vote.vote_percent)/100));
+		data+='<div class="fund-request-vote captions" data-voter="'+voter+'">'
+			+'<span class="view-date">'+show_date(vote.last_update,true)+ltmp_arr.default_date_utc+'</span>'
+			+' <span class="view-percent">'+percent+'%</span>'+ltmp_arr.fund_request_vote_list_from
+			+'<a class="view-account'+(current_user===vote.voter?' bold':'')+'" href="https://info.viz.world/accounts/'+voter+'/" target="_blank">'+voter+'</a>'
+			+'<span class="shares"></span></div>';
+	}
+	data+='<p class="fund-request-votes-summary">'+ltmp_arr.fund_request_votes_count
+		+'<span class="fund-request-votes-count">'+votes.length+'</span></p>';
+	box.html(data);
+	if(0!=request.status){ return; }
+	let summary=box.find('.fund-request-votes-summary');
+	let node=default_api_node;
+	let is_current=()=>node===default_api_node&&summary[0]===box.find('.fund-request-votes-summary')[0];
+	try{
+		if(request.votes_count!=null&&Number(request.votes_count)!==votes.length){
+			throw new Error('Incomplete committee ballot');
+		}
+		let voters=votes.map(vote=>vote.voter);
+		let [accounts,chain,properties,pool]=await Promise.all([
+			fund_request_voter_accounts(voters),
+			viz.api.getDynamicGlobalPropertiesAsync(),
+			viz.api.getChainPropertiesAsync(),
+			fund_request_voting_pool(voters),
+		]);
+		if(!is_current()){ return; }
+		let tally=fund_request_tally(request,accounts,chain,properties,pool);
+		box.find('.fund-request-vote').each(function(i,row){
+			let weight=tally.weights.get(row.getAttribute('data-voter'));
+			$(row).find('.shares').html(ltmp_arr.fund_request_vote_list_shares_amount
+				+'<span class="view-tokens">'+fund_request_format_amount(weight,6)+' SHARES</span>');
+		});
+		summary.append(ltmp(ltmp_arr.fund_request_tally_template,{
+			participation:fund_request_format_amount(tally.participation_percent,2),
+			threshold:fund_request_format_amount(tally.quorum_percent,2),
+			missing:fund_request_format_amount(tally.missing,6),
+			payout:fund_request_format_amount(tally.payout,3),
+		}));
+	}
+	catch(error){
+		if(is_current()){ summary.append('<br><span class="red">'+ltmp_arr.fund_request_tally_unavailable+'</span>'); }
+		console.log(error);
+	}
+}
 function update_fund_request(id,votes,votes_update){
 	votes=typeof votes==='undefined'?false:votes;
 	votes_update=typeof votes_update==='undefined'?false:votes_update;
@@ -5106,6 +5248,12 @@ function update_fund_request(id,votes,votes_update){
 	}
 	if(in_range){
 		viz.api.getCommitteeRequest(id,(!votes?0:-1),function(err,response){
+			if(!response){
+				let error='<p class="red">'+node_error_text()+'</p>';
+				$('.fund-request[data-id="'+id+'"]').html(error);
+				if(votes){ $('.section-fund-request[data-id="'+id+'"]').html(error); }
+				return;
+			}
 			if(0<$('.fund-request[data-id="'+response.request_id+'"]').length){
 				$('.fund-request[data-id="'+response.request_id+'"]').removeClass('hidden');
 				if(!err){
@@ -5152,55 +5300,7 @@ function update_fund_request(id,votes,votes_update){
 			}
 			if(0<$('.section-fund-request[data-id="'+response.request_id+'"]').length){
 				if(votes_update){
-					let data='';
-					data+='<h3>'+ltmp_arr.fund_request_votes_caption+'</h3>';
-					if(0==response.votes.length){
-						data+='<p>'+ltmp_arr.default_no_items+'</p>';
-					}
-					else{
-						let voters_arr=[];
-						let voters_percent_arr=[];
-						for(i in response.votes){
-							let vote=response.votes[i];
-							data+='<div class="fund-request-vote captions" data-voter="'+vote.voter+'">';
-							data+='<span class="view-date">'+show_date(vote.last_update,true)+ltmp_arr.default_date_utc+'</span>';
-							voters_arr.push(vote.voter);
-							voters_percent_arr[vote.voter]=parseInt(vote.vote_percent);
-							let vote_percent=(parseInt(vote.vote_percent)/100);
-							vote_percent=fast_str_replace('-','&minus;',''+vote_percent)+'%';
-							data+=' <span class="view-percent">'+vote_percent+'</span>'+ltmp_arr.fund_request_vote_list_from+'<a class="view-account'+(current_user==vote.voter?' bold':'')+'" href="https://info.viz.world/accounts/'+vote.voter+'/" target="_blank">'+vote.voter+'</a>';
-							data+='<span class="shares"></span>';
-							data+='</div>';
-						}
-						data+='<p class="fund-request-votes-summary">'+ltmp_arr.fund_request_votes_count+'<span class="fund-request-votes-count">'+response.votes.length+'</span></p>';
-
-						if((0==response.status)/*||(3==response.status)||(2==response.status)*/){
-							viz.api.getAccounts(voters_arr,function(err,response){
-								if(!err){
-									let summary='';
-									summary+=ltmp_arr.fund_request_votes_count+'<span class="fund-request-votes-count">'+response.length+'</span>';
-									let summary_effective_shares=0;
-									let rshares=0;
-									for(j in response){
-										let voter=response[j];
-										let effective_shares=parseFloat(voter.vesting_shares)-parseFloat(voter.delegated_vesting_shares)+parseFloat(voter.received_vesting_shares);
-										$('.fund-request-vote[data-voter="'+voter.name+'"] .shares').html(ltmp_arr.fund_request_vote_list_shares_amount+'<span class="view-tokens">'+show_balance_in_tokens(effective_shares,true)+'</span>');
-										summary_effective_shares+=effective_shares;
-										rshares+=effective_shares*voters_percent_arr[voter.name]/10000;
-									}
-									summary+='<br>'+ltmp_arr.fund_request_votes_shares_amount+'~'+(summary_effective_shares/parseFloat(dgp.total_vesting_shares)*100).toFixed(2)+'% ('+ltmp_arr.fund_request_votes_shares_required+' >=<span class="chain-properties" rel="committee_request_approve_min_percent">&hellip;</span>%)';
-									summary+='<br>'+ltmp_arr.fund_request_calculated_amount+'~'+number_thousands(show_balance_in_tokens(parseFloat(required_amount_max)*rshares/summary_effective_shares,true))+'';
-									$('.fund-request-votes-summary').html(summary);
-									clearTimeout(update_chain_properties_timer);
-									update_chain_properties_timer=setTimeout("update_chain_properties()",100);
-								}
-								else{
-									console.log(err);
-								}
-							});
-						}
-					}
-					$('.section-fund-request[data-id="'+response.request_id+'"] .fund-request-votes').html(data);
+					render_fund_request_votes($('.section-fund-request[data-id="'+response.request_id+'"] .fund-request-votes'),response);
 				}
 				else{
 					let data='';
@@ -5233,7 +5333,6 @@ function update_fund_request(id,votes,votes_update){
 							data+='<p>'+ltmp_arr.fund_request_worker_caption+'<a class="view-account request-worker" href="https://info.viz.world/accounts/'+response.worker+'/" target="_blank">'+response.worker+'</a></p>';
 						}
 						data+='<p>'+ltmp_arr.fund_request_min_amount_caption+'<span class="request-required-amount-min">'+number_thousands(show_balance_in_tokens(response.required_amount_min,true))+'</span></p>';
-						let required_amount_max=response.required_amount_max;
 						data+='<p>'+ltmp_arr.fund_request_max_amount_caption+'<span class="request-required-amount-max">'+number_thousands(show_balance_in_tokens(response.required_amount_max,true))+'</span></p>';
 						if(response.status>0){
 							data+='<p>'+ltmp_arr.fund_request_conclusion_time_caption+'<span class="request-conclusion-date">'+show_date(response.conclusion_time,true)+ltmp_arr.default_date_utc+'</span></p>';
@@ -5280,62 +5379,16 @@ function update_fund_request(id,votes,votes_update){
 									<span class="icon icon-margin hidden icon-color-orange icon-check"></span>
 								</p>`;
 						}
-						if(votes){
-							data+='<div class="fund-request-votes">';
-							data+='<h3>'+ltmp_arr.fund_request_votes_caption+'</h3>';
-							if(0==response.votes.length){
-								data+='<p>'+ltmp_arr.default_no_items+'</p>';
-							}
-							else{
-								let voters_arr=[];
-								let voters_percent_arr=[];
-								for(i in response.votes){
-									let vote=response.votes[i];
-									data+='<div class="fund-request-vote captions" data-voter="'+vote.voter+'">';
-									data+='<span class="view-date">'+show_date(vote.last_update,true)+ltmp_arr.default_date_utc+'</span>';
-									voters_arr.push(vote.voter);
-									voters_percent_arr[vote.voter]=parseInt(vote.vote_percent);
-									let vote_percent=(parseInt(vote.vote_percent)/100);
-									vote_percent=fast_str_replace('-','&minus;',''+vote_percent)+'%';
-									data+=' <span class="view-percent">'+vote_percent+'</span>'+ltmp_arr.fund_request_vote_list_from+'<a class="view-account'+(current_user==vote.voter?' bold':'')+'" href="https://info.viz.world/accounts/'+vote.voter+'/" target="_blank">'+vote.voter+'</a>';
-									data+='<span class="shares"></span>';
-									data+='</div>';
-								}
-								data+='<p class="fund-request-votes-summary">'+ltmp_arr.fund_request_votes_count+'<span class="fund-request-votes-count">'+response.votes.length+'</span></p>';
-								if((0==response.status)/*||(3==response.status)||(2==response.status)*/){
-									viz.api.getAccounts(voters_arr,function(err,response){
-										if(!err){
-											let summary='';
-											summary+=ltmp_arr.fund_request_votes_count+'<span class="fund-request-votes-count">'+response.length+'</span>';
-											let summary_effective_shares=0;
-											let rshares=0;
-											for(j in response){
-												let voter=response[j];
-												let effective_shares=parseFloat(voter.vesting_shares)-parseFloat(voter.delegated_vesting_shares)+parseFloat(voter.received_vesting_shares);
-												$('.fund-request-vote[data-voter="'+voter.name+'"] .shares').html(ltmp_arr.fund_request_vote_list_shares_amount+'<span class="view-tokens">'+show_balance_in_tokens(effective_shares,true)+'</span>');
-												summary_effective_shares+=effective_shares;
-												rshares+=effective_shares*voters_percent_arr[voter.name]/10000;
-											}
-											summary+='<br>'+ltmp_arr.fund_request_votes_shares_amount+'~'+(summary_effective_shares/parseFloat(dgp.total_vesting_shares)*100).toFixed(2)+'% ('+ltmp_arr.fund_request_votes_shares_required+' >=<span class="chain-properties" rel="committee_request_approve_min_percent">&hellip;</span>%)';
-											summary+='<br>'+ltmp_arr.fund_request_calculated_amount+'~'+number_thousands(show_balance_in_tokens(parseFloat(required_amount_max)*rshares/summary_effective_shares,true))+'';
-											$('.fund-request-votes-summary').html(summary);
-											clearTimeout(update_chain_properties_timer);
-											update_chain_properties_timer=setTimeout("update_chain_properties()",100);
-										}
-										else{
-											console.log(err);
-										}
-									});
-								}
-							}
-							data+='</div>';
-						}
+						if(votes){ data+='<div class="fund-request-votes"></div>'; }
 					}
 					else{
 						data+='<p class="red">'+node_error_text()+'</p>';
 					}
 					data+='<hr><a data-href="/dao/fund-requests/">'+ltmp_arr.default_return_link+'</a>';
 					$('.section-fund-request[data-id="'+response.request_id+'"]').html(data);
+					if(votes&&!err){
+						render_fund_request_votes($('.section-fund-request[data-id="'+response.request_id+'"] .fund-request-votes'),response);
+					}
 					let fund_vesting_note=$('.section-fund-request[data-id="'+response.request_id+'"] .fund-vote-vesting');
 					if(fund_vesting_note.length){ pm_vote_vesting_notice(fund_vesting_note,'committee_vote_min_vesting',ltmp_arr.pm_vote_min_vesting_notice||'Minimum effective vesting to vote:'); }
 					//binds
